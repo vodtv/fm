@@ -16,7 +16,7 @@ jobs:
       - name: Run fetch script
         run: |
           chmod +x fetch.sh
-          ./fetch.sh
+          ./debug.sh
 
       - name: Commit & Push
         run: |
