@@ -1,18 +1,3 @@
-name: Fetch radio all
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: '0 */12 * * *'
-
-jobs:
-  fetch:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
       - name: Fetch all radio + build README + merge + grouped m3u
         run: |
           declare -a list=(
@@ -63,27 +48,28 @@ jobs:
 
           echo '[]' > all-radio.json
 
-          # 下载 + JSON 校验
+          # 下载 + 校验
           for item in "${list[@]}"; do
             name="${item%%:*}"
             fm="${item##*:}"
             file="radio-${name}-${fm}.json"
             echo "==== Fetch ${name} fm=${fm} ===="
-            curl -s -A "Mozilla/5.0" "https://cfss.cc/fm/qt.php?fm=${fm}" > "$file"
-            if jq . "$file" > /dev/null; then
+            curl -s -k -A "Mozilla/5.0" "https://cfss.cc/fm/qt.php?fm=${fm}" > "$file"
+            RET=$?
+            if [ "$RET" -eq 0 ] && jq . "$file" > /dev/null; then
               echo "✅ $file ok"
             else
-              echo "❌ $file invalid json, remove"
+              echo "❌ $file 失败！curl 返回=$RET，移除"
               rm -f "$file"
             fi
           done
 
-          # 生成 README，采用 echo 逐行输出，避开 heredoc 的 YAML 解析 bug！
+          # 生成 README
           > README.md
           echo "# cfss.cc 初心电台自动抓取" >> README.md
           echo "数据源：\`https://cfss.cc/fm/qt.php?fm=ID\`" >> README.md
           echo "- 定时：每 12 小时自动抓取，支持手动触发" >> README.md
-          echo "- JSON 校验：非法 JSON 自动删除" >> README.md
+          echo "- JSON 校验：非法 JSON / SSL 失败自动删除" >> README.md
           echo "- 仅展示本次抓取成功的条目，点击链接查看 JSON" >> README.md
           echo "- 汇总文件：[all-radio.json](all-radio.json)" >> README.md
           echo "- 播放列表：[radio.m3u](radio.m3u)" >> README.md
@@ -113,17 +99,10 @@ jobs:
           echo "" >> README.md
           echo "## 本地测试" >> README.md
           echo "\`\`\`bash" >> README.md
-          echo "curl -s -A \"Mozilla/5.0\" \"https://cfss.cc/fm/qt.php?fm=432\" | jq ." >> README.md
+          echo "curl -s -k -A \"Mozilla/5.0\" \"https://cfss.cc/fm/qt.php?fm=432\" | jq ." >> README.md
           echo "\`\`\`" >> README.md
           echo "" >> README.md
           echo "## 风险提醒" >> README.md
           echo "1. 第三方非公开接口，随时可能改版、封禁；" >> README.md
           echo "2. 直播 url 带临时 token，会过期；" >> README.md
-          echo "3. 仅个人学习使用，请勿高频请求。" >> README.md
-
-      - name: Commit & Push
-        run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add radio-*.json README.md all-radio.json radio.m3u
-          git diff --quiet && git diff --staged --quiet || git commit -m "auto update radio + README + all-radio.json + radio.m3u" && git push
+          echo "3. SSL 校验已关闭，仅个人学习使用，请勿高频请求。" >> README.md
