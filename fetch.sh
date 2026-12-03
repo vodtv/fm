@@ -1,5 +1,8 @@
 #!/bin/bash
-set -euo pipefail
+
+> all-radio.json
+# 初始化，放一个空数组
+echo "[]" > all-radio.json
 
 declare -a list=(
   "网络台:407"
@@ -47,22 +50,38 @@ declare -a list=(
   "黑龙江:69"
 )
 
-echo '[]' > all-radio.json
-
-# 下载+校验
+# 第一步：抓取 + 多重校验
 for item in "${list[@]}"; do
   name="${item%%:*}"
   fm="${item##*:}"
   file="radio-${name}-${fm}.json"
   echo "==== Fetch ${name} fm=${fm} ===="
+
   curl -s -k -A "Mozilla/5.0" "https://cfss.cc/fm/qt.php?fm=${fm}" > "$file"
   RET=$?
-  if [ "$RET" -eq 0 ] && jq . "$file" > /dev/null; then
-    echo "✅ $file ok"
-  else
-    echo "❌ $file 失败！curl 返回=$RET，移除"
+
+  # 1.curl成功 并且 是合法json
+  if [ "$RET" -ne 0 ] || ! jq . "$file" > /dev/null 2>&1; then
+    echo "❌ ${name}: curl失败或者不是合法json，删除"
     rm -f "$file"
+    continue
   fi
+
+  # 2.必须是数组类型
+  if ! jq -e 'type == "array"' "$file" > /dev/null 2>&1; then
+    echo "❌ ${name}: json不是数组！删除"
+    rm -f "$file"
+    continue
+  fi
+
+  # 3.不能是空数组 []
+  if ! jq -e 'length > 0' "$file" > /dev/null 2>&1; then
+    echo "❌ ${name}: 数组为空，没有电台！删除"
+    rm -f "$file"
+    continue
+  fi
+
+  echo "✅ $file ok"
 done
 
 # 生成 README
@@ -70,7 +89,7 @@ done
 echo "# cfss.cc 初心电台自动抓取" >> README.md
 echo "数据源：\`https://cfss.cc/fm/qt.php?fm=ID\`" >> README.md
 echo "- 定时：每 12 小时自动抓取，支持手动触发" >> README.md
-echo "- JSON 校验：非法 JSON / SSL 失败自动删除" >> README.md
+echo "- 多层校验：SSL/JSON/数组/非空，坏源自动剔除" >> README.md
 echo "- 仅展示本次抓取成功的条目，点击链接查看 JSON" >> README.md
 echo "- 汇总文件：[all-radio.json](all-radio.json)" >> README.md
 echo "- 播放列表：[radio.m3u](radio.m3u)" >> README.md
@@ -81,19 +100,29 @@ echo "| ---- | ---- | ---- |" >> README.md
 # 初始化 m3u
 echo '#EXTM3U' > radio.m3u
 
-# 处理有效文件
+# 第二步：遍历有效文件，合并电台 + 生成 m3u
 for item in "${list[@]}"; do
   name="${item%%:*}"
   fm="${item##*:}"
   filename="radio-${name}-${fm}.json"
-  if [ -f "$filename" ]; then
-    name_safe=$(echo "$name" | sed 's/|/\&#124;/g')
-    echo "| ${name_safe} | ${fm} | [${filename}](${filename}) |" >> README.md
-    jq -s 'add' all-radio.json "$filename" > tmp.json && mv tmp.json all-radio.json
 
-    # 分组 m3u
-    jq -r --arg g "$name" '.[] | "#EXTINF:-1,group-title=\"\($g)\",\(.title)\n\(.url)"' "$filename" >> radio.m3u
+  if [ ! -f "$filename" ]; then
+    continue
   fi
+
+  name_safe=$(echo "$name" | sed 's/|/\&#124;/g')
+  echo "| ${name_safe} | ${fm} | [${filename}](${filename}) |" >> README.md
+
+  # 【重点！】追加到总数组，并且过滤掉没有 .url 的记录！
+  # 取出有 url 的电台数组
+  jq '.[] | select(.url != null)' "$filename" > tmp_items.json
+
+  # 合并进 all-radio.json
+  jq -s '.[0] + .[1]' all-radio.json tmp_items.json > newall.json
+  mv newall.json all-radio.json
+
+  # 生成 m3u：只导出存在 url 的
+  jq -r --arg g "$name" '.[] | select(.url != null) | "#EXTINF:-1,group-title=\"\($g)\",\(.title)\n\(.url)"' "$filename" >> radio.m3u
 done
 
 # README 尾部
