@@ -49,7 +49,9 @@ declare -a list=(
 for item in "${list[@]}"; do
   name="${item%%:*}"
   fm="${item##*:}"
-  echo -e "\n========== ${name} fm=${fm} =========="
+  echo -e "\n=============================="
+  echo "【${name}] fm = ${fm}"
+  echo "------------------------------"
   curl -s -k -A "Mozilla/5.0" "https://cfss.cc/fm/qt.php?fm=${fm}"
-  echo -e "\n------------------------------------"
+  echo -e "\n=============================="
 done
