@@ -1,21 +1,6 @@
-name: Fetch radio all
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: '0 */12 * * *'
-
-jobs:
-  fetch:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Debug dump raw
+      - name: Fetch radio data
         run: |
-          bash debug.sh
+          bash fetch.sh
 
       - name: Commit & Push
         run: |
@@ -36,5 +21,5 @@ jobs:
             git commit -m "auto update radio"
             git push
           else
-            echo "👉 没有生成任何文件，跳过 git 提交，job 正常结束！"
+            echo "👉 没有生成任何文件，跳过提交"
           fi
