@@ -13,7 +13,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Run fetch script
+      - name: Debug dump raw
         run: |
           bash debug.sh
 
@@ -21,5 +21,20 @@ jobs:
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
-          git add radio-*.json README.md all-radio.json radio.m3u
-          git diff --quiet && git diff --staged --quiet || git commit -m "auto update radio" && git push
+
+          add_list=()
+          [ -f "README.md" ] && add_list+=("README.md")
+          [ -f "all-radio.json" ] && add_list+=("all-radio.json")
+          [ -f "radio.m3u" ] && add_list+=("radio.m3u")
+
+          for f in radio-*.json; do
+            [ -f "$f" ] && add_list+=("$f")
+          done
+
+          if [ ${#add_list[@]} -gt 0 ]; then
+            git add "${add_list[@]}"
+            git commit -m "auto update radio"
+            git push
+          else
+            echo "👉 没有生成任何文件，跳过 git 提交，job 正常结束！"
+          fi
