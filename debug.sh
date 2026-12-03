@@ -46,17 +46,10 @@ declare -a list=(
   "黑龙江:69"
 )
 
-mkdir -p raw_dump
-
 for item in "${list[@]}"; do
   name="${item%%:*}"
   fm="${item##*:}"
-  out="raw_dump/${name}_${fm}.txt"
-  echo -e "\n===== FETCH ${name}, fm=${fm} ====="
-  curl -s -k -A "Mozilla/5.0" "https://cfss.cc/fm/qt.php?fm=${fm}" > "$out"
-  RET=$?
-  echo "curl return = $RET"
-  echo "---------- RAW DATA START ----------"
-  cat "$out"
-  echo -e "\n---------- RAW DATA END ----------"
+  echo -e "\n========== ${name} fm=${fm} =========="
+  curl -s -k -A "Mozilla/5.0" "https://cfss.cc/fm/qt.php?fm=${fm}"
+  echo -e "\n------------------------------------"
 done
