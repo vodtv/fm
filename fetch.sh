@@ -1,6 +1,5 @@
 #!/bin/bash
 
-# 电台列表
 declare -a list=(
   "网络台:407"
   "资讯台:433"
@@ -47,10 +46,11 @@ declare -a list=(
   "黑龙江:69"
 )
 
-# 清空旧文件
-rm -f radio-*.json all-radio.json radio.m3u
+# 清理旧文件
+rm -f radio-*.json all-radio.json radio.m3u README.md
 
 ALL_DATA="[]"
+SUCCESS_LIST=()
 
 for item in "${list[@]}"; do
   name="${item%%:*}"
@@ -60,23 +60,46 @@ for item in "${list[@]}"; do
   echo "===== 抓取【${name}】 fm=${fm} ====="
   raw=$(curl -s -k -A "Mozilla/5.0" "https://cfss.cc/fm/qt.php?fm=${fm}")
 
-  # 校验是不是合法json，并且 .Data 存在
   if echo "$raw" | jq -e '.Data' >/dev/null 2>&1; then
     echo "$raw" | jq '.' > "$outfile"
     echo "✅ ${name} 成功！"
-
-    # 追加到总集合
     ALL_DATA=$(echo "$ALL_DATA" | jq --argjson d "$(echo "$raw" | jq '.Data')" '. + $d')
-
-    # 写入 m3u
     echo "$raw" | jq -r '.Data[] | "#EXTINF:-1,\(.title)\n\(.url)"' >> radio.m3u
+    SUCCESS_LIST+=("$name")
   else
     echo "❌ ${name} 解析失败，跳过"
   fi
 done
 
-# 输出合并后的全部电台
+# 输出总 json
 echo "$ALL_DATA" | jq '.' > all-radio.json
 
-echo -e "\n===== 抓取完成 ====="
-ls -la radio-*.json all-radio.json radio.m3u
+# ========== 自动生成 README.md ==========
+TOTAL_RAW=${#list[@]}
+TOTAL_OK=${#SUCCESS_LIST[@]}
+CHANNEL_COUNT=$(echo "$ALL_DATA" | jq '. | length')
+
+cat > README.md <<MARKDOWN
+# 📻 广播电台自动抓取列表
+
+> 本文件由脚本自动生成，请勿手动修改！
+
+## 统计信息
+- **配置电台分组数**：\`${TOTAL_RAW}\`
+- **成功拉取分组**：\`${TOTAL_OK}\`
+- **全部频道数量**：\`${CHANNEL_COUNT}\`
+
+## 输出文件
+- \`all-radio.json\`：全部电台合并 JSON
+- \`radio.m3u\`：可直接播放的 m3u 播放列表
+- \`radio-*.json\`：每个电台分组单独的源文件
+
+## 成功的电台分组
+$(for s in "${SUCCESS_LIST[@]}"; do echo "- $s"; done)
+
+## 更新机制
+- GitHub Actions 自动定时抓取，也可以手动触发。
+MARKDOWN
+
+echo -e "\n===== 抓取 & 生成文档完成 ====="
+ls -la radio-*.json all-radio.json radio.m3u README.md
