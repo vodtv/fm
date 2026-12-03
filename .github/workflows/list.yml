@@ -13,7 +13,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Fetch all radio + build README
+      - name: Fetch all radio + build README + merge + grouped m3u
         run: |
           declare -a list=(
             "网络台:407"
@@ -61,7 +61,9 @@ jobs:
             "黑龙江:69"
           )
 
-          # 先下载全部
+          echo '[]' > all-radio.json
+
+          # 下载 + JSON 校验
           for item in "${list[@]}"; do
             name="${item%%:*}"
             fm="${item##*:}"
@@ -71,32 +73,57 @@ jobs:
             if jq . "$file" > /dev/null; then
               echo "✅ $file ok"
             else
-              echo "❌ $file invalid json, skip"
+              echo "❌ $file invalid json, remove"
               rm -f "$file"
             fi
           done
 
-          # 生成 README.md
-          cat > README.md <<'EOF'
-# cfss.cc 初心电台自动抓取
-数据源：`https://cfss.cc/fm/qt.php?fm=ID`
-- 定时：每 12 小时自动抓取，支持手动触发
-- JSON 校验：非法 JSON 自动删除
-- 列表点击即可查看对应 json 文件
+          # 生成 README，采用 echo 逐行输出，避开 heredoc 的 YAML 解析 bug！
+          > README.md
+          echo "# cfss.cc 初心电台自动抓取" >> README.md
+          echo "数据源：\`https://cfss.cc/fm/qt.php?fm=ID\`" >> README.md
+          echo "- 定时：每 12 小时自动抓取，支持手动触发" >> README.md
+          echo "- JSON 校验：非法 JSON 自动删除" >> README.md
+          echo "- 仅展示本次抓取成功的条目，点击链接查看 JSON" >> README.md
+          echo "- 汇总文件：[all-radio.json](all-radio.json)" >> README.md
+          echo "- 播放列表：[radio.m3u](radio.m3u)" >> README.md
+          echo "" >> README.md
+          echo "| 名称 | fm ID | 数据链接 |" >> README.md
+          echo "| ---- | ---- | ---- |" >> README.md
 
-| 名称 | fm ID | 数据链接 |
-| ---- | ---- | ---- |
-EOF
+          # 初始化 m3u
+          echo '#EXTM3U' > radio.m3u
 
+          # 只处理存在的文件
           for item in "${list[@]}"; do
             name="${item%%:*}"
             fm="${item##*:}"
             filename="radio-${name}-${fm}.json"
-            echo "| ${name} | ${fm} | [${filename}](${filename}) |" >> README.md
+            if [ -f "$filename" ]; then
+              name_safe=$(echo "$name" | sed 's/|/\&#124;/g')
+              echo "| ${name_safe} | ${fm} | [${filename}](${filename}) |" >> README.md
+              jq -s 'add' all-radio.json "$filename" > tmp.json && mv tmp.json all-radio.json
+
+              # 追加分组 m3u
+              jq -r --arg g "$name" '.[] | "#EXTINF:-1,group-title=\"\($g)\",\(.title)\n\(.url)"' "$filename" >> radio.m3u
+            fi
           done
 
-          cat >> README.md <<'EOF'
+          # 追加 README 尾部
+          echo "" >> README.md
+          echo "## 本地测试" >> README.md
+          echo "\`\`\`bash" >> README.md
+          echo "curl -s -A \"Mozilla/5.0\" \"https://cfss.cc/fm/qt.php?fm=432\" | jq ." >> README.md
+          echo "\`\`\`" >> README.md
+          echo "" >> README.md
+          echo "## 风险提醒" >> README.md
+          echo "1. 第三方非公开接口，随时可能改版、封禁；" >> README.md
+          echo "2. 直播 url 带临时 token，会过期；" >> README.md
+          echo "3. 仅个人学习使用，请勿高频请求。" >> README.md
 
-## 本地测试
-```bash
-curl -s -A "Mozilla/5.0" "https://cfss.cc/fm/qt.php?fm=432" | jq .
+      - name: Commit & Push
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add radio-*.json README.md all-radio.json radio.m3u
+          git diff --quiet && git diff --staged --quiet || git commit -m "auto update radio + README + all-radio.json + radio.m3u" && git push
